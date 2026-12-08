@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role { OWNER ADMIN STAFF VIEWER }
+enum Currency { INR USD GBP EUR CAD AUD }
+enum PaymentStatus { PAID PENDING PARTIAL REFUNDED }
+enum CategoryType { PRODUCT EXPENSE }
+enum MovementType { OPENING PURCHASE SALE ADJUSTMENT RETURN }
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  memberships  Membership[]
+}
+
+model Business {
+  id           String   @id @default(cuid())
+  name         String
+  currency     Currency @default(INR)
+  country      String   @default("IN")
+  timezone     String   @default("Asia/Kolkata")
+  dateFormat   String   @default("DD/MM/YYYY")
+  numberFormat String   @default("en-IN")
+  isDemo       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships Membership[]
+  customers   Customer[]
+  suppliers   Supplier[]
+  categories  Category[]
+  products    Product[]
+  sales       Sale[]
+  expenses    Expense[]
+  movements   InventoryMovement[]
+}
+
+model Membership {
+  userId     String
+  businessId String
+  role       Role     @default(STAFF)
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([userId, businessId])
+  @@index([businessId])
+}
+
+model Customer {
+  id         String   @id @default(cuid())
+  businessId String
+  name       String
+  email      String?
+  phone      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sales      Sale[]
+
+  @@index([businessId, name])
+}
+
+model Supplier {
+  id         String    @id @default(cuid())
+  businessId String
+  name       String
+  contact    String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products   Product[]
+
+  @@index([businessId])
+}
+
+model Category {
+  id         String       @id @default(cuid())
+  businessId String
+  name       String
+  type       CategoryType
+  isCogsLike Boolean      @default(false)
+  business   Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products   Product[]
+  expenses   Expense[]
+
+  @@unique([businessId, name, type])
+}
+
+model Product {
+  id           String    @id @default(cuid())
+  businessId   String
+  sku          String
+  name         String
+  categoryId   String?
+  supplierId   String?
+  unitPrice    Int
+  avgCost      Int       @default(0)
+  reorderLevel Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  business     Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category     Category? @relation(fields: [categoryId], references: [id])
+  supplier     Supplier? @relation(fields: [supplierId], references: [id])
+  saleItems    SaleItem[]
+  movements    InventoryMovement[]
+
+  @@unique([businessId, sku])
+  @@index([businessId])
+}
+
+model Sale {
+  id             String        @id @default(cuid())
+  businessId     String
+  invoiceNo      String
+  date           DateTime
+  customerId     String?
+  subtotal       Int
+  discount       Int           @default(0)
+  tax            Int           @default(0)
+  total          Int
+  refundedAmount Int           @default(0)
+  paymentStatus  PaymentStatus @default(PAID)
+  paymentMethod  String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  business       Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer       Customer?     @relation(fields: [customerId], references: [id])
+  items          SaleItem[]
+  movements      InventoryMovement[]
+
+  @@unique([businessId, invoiceNo])
+  @@index([businessId, date])
+}
+
+model SaleItem {
+  id             String  @id @default(cuid())
+  saleId         String
+  productId      String
+  qty            Int
+  unitPrice      Int
+  discount       Int     @default(0)
+  tax            Int     @default(0)
+  unitCostAtSale Int     @default(0)
+  sale           Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product        Product @relation(fields: [productId], references: [id])
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+model Expense {
+  id            String        @id @default(cuid())
+  businessId    String
+  date          DateTime
+  categoryId    String
+  vendor        String?
+  description   String?
+  amount        Int
+  paymentStatus PaymentStatus @default(PAID)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  business      Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category      Category      @relation(fields: [categoryId], references: [id])
+
+  @@index([businessId, date])
+}
+
+model InventoryMovement {
+  id         String       @id @default(cuid())
+  businessId String
+  productId  String
+  type       MovementType
+  qtyChange  Int
+  unitCost   Int          @default(0)
+  refSaleId  String?
+  createdAt  DateTime     @default(now())
+  business   Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product    Product      @relation(fields: [productId], references: [id])
+  sale       Sale?        @relation(fields: [refSaleId], references: [id], onDelete: Cascade)
+
+  @@unique([refSaleId, productId, type])
+  @@index([businessId, productId])
+}
